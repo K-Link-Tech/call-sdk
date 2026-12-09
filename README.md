@@ -15,7 +15,9 @@ npm install @klink.cloud/call-sdk
 ```
 
 Zero runtime dependencies — the telephony engine is bundled inside the
-package and loaded lazily on `init()`.
+package and loaded lazily on `init()`. The SDK picks the engine for the phone
+system your workspace runs on; your code is the same either way. Workspaces
+on K-Link's newer phone system need version 0.2.0 or later.
 
 ## Prerequisites
 
@@ -82,7 +84,12 @@ await sdk.destroy()
 
 Returns `Promise<KlinkCallSdk>`. Throws `KlinkCallSdkError` with `code`:
 `invalid_config` · `auth_failed` · `extension_not_found` ·
-`extension_not_provisioned` · `network_error` · `init_failed`.
+`extension_not_provisioned` · `telephony_unavailable` · `network_error` ·
+`init_failed`.
+
+`telephony_unavailable` (since 0.2.0) means the workspace's phone system is
+not set up or did not answer. Retrying later can help; changing the request
+cannot.
 
 ### Events
 
@@ -150,7 +157,11 @@ pnpm build       # dist/index.js (ESM) + dist/index.cjs (CJS) + d.ts
 ## Security notes
 
 - Rotate or revoke API tokens from **Settings → API Tokens** at any time;
-  in-flight SDK instances keep working until the PBX signature expires, but
+  in-flight SDK instances keep working until their phone login expires, but
   new `init` calls with a revoked token fail with `auth_failed`.
+- The API token is never written to storage. Where the workspace's phone
+  login is short-lived, the SDK keeps the token in memory until `destroy()`
+  and uses it to renew that login; otherwise it is used once, in `init()`.
+  Call `destroy()` when the user signs out.
 - Issue one API token per integration so a leak is independently revocable.
 - The SDK only ever reads extensions belonging to the token's own tenant.
