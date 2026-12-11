@@ -99,6 +99,7 @@ cannot.
 | `incoming` | `{ call }` | Inbound call ringing |
 | `sessionStarted` | `{ call }` | Call established / dialing |
 | `sessionEnded` | `{ callId, cause }` | Call ended |
+| `recordingChanged` | `{ call }` | `call.recordStatus` changed (since 0.4.0) |
 | `remoteStream` | `{ callId, stream }` | Remote call audio available |
 | `connected` / `disconnected` | — | PBX socket transport state |
 | `registeredChange` | `{ registered }` | SIP registration state |
@@ -149,6 +150,53 @@ sdk.completeAttendedTransfer(consult.callId)
 - With `attachAudio()`, audio follows the call you are speaking on: the
   consult call while it is up, the original call again after a cancel.
 
+### Pause and resume recording (since 0.4.0)
+
+For the part of a call that must not be recorded, such as a caller reading
+out card details.
+
+| Method | What it does |
+|---|---|
+| `pauseRecording(callId)` | Pauses the recording of the call. Resolves with the call once the phone system has confirmed. |
+| `resumeRecording(callId)` | Resumes a paused recording. Resolves with the call once the phone system has confirmed. |
+
+```ts
+sdk.on('recordingChanged', ({ call }) => showRecordingBadge(call.recordStatus))
+
+try {
+  await sdk.pauseRecording(active.callId) // confirmed: safe to take the card
+  // ... the caller reads out the card details ...
+  await sdk.resumeRecording(active.callId)
+} catch (err) {
+  // KlinkCallSdkError: the recording was NOT changed. Do not take the card.
+}
+```
+
+- `CallInfo.recordStatus` is `'recording'`, `'paused'` or `'stopped'`. A call
+  is `'stopped'` until it is answered. Whether calls are recorded at all is a
+  setting of your workspace's phone system: the SDK pauses and resumes a
+  recording, it does not start or stop one.
+- The recording is one file with the paused part left out.
+- Wait for the promise before the sensitive part starts. `recordStatus`
+  only changes, and `recordingChanged` only fires, after the phone system
+  has confirmed.
+- Both methods throw `KlinkCallSdkError`. Code `recording_failed`: the call
+  is not being recorded (or, for resume, not paused), the extension is not
+  allowed to pause recordings, another change for the same call is still
+  waiting, or the phone system refused or did not confirm within 5 seconds.
+  `auth_failed`, `telephony_unavailable` and `network_error` mean what they
+  mean for `init()`. After an error, `recordStatus` still shows the last
+  confirmed state.
+- Pausing a recording that is already paused, or resuming one that is
+  running, resolves at once and sends nothing.
+- A recording paused or resumed somewhere else (on a desk phone, by a
+  supervisor) is reported by `recordingChanged` where the phone system tells
+  the SDK about it.
+- Depending on your workspace's phone system, the SDK either sends the
+  request on the call itself or asks the K-Link API with your API token. In
+  the second case the token needs the `telephony:sdk` scope, which the
+  credentials already need.
+
 ## Audio (required)
 
 The SDK renders no UI, but it can manage call audio for you — pass it an
@@ -195,7 +243,8 @@ pnpm build       # dist/index.js (ESM) + dist/index.cjs (CJS) + d.ts
   new `init` calls with a revoked token fail with `auth_failed`.
 - The API token is never written to storage. Where the workspace's phone
   login is short-lived, the SDK keeps the token in memory until `destroy()`
-  and uses it to renew that login; otherwise it is used once, in `init()`.
+  and uses it to renew that login and to pause or resume recordings;
+  otherwise it is used once, in `init()`.
   Call `destroy()` when the user signs out.
 - Issue one API token per integration so a leak is independently revocable.
 - The SDK only ever reads extensions belonging to the token's own tenant.

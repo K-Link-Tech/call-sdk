@@ -1,4 +1,8 @@
-import { KlinkCallSdk, type CallInfo } from '@klink.cloud/call-sdk'
+import {
+	KlinkCallSdk,
+	KlinkCallSdkError,
+	type CallInfo,
+} from '@klink.cloud/call-sdk'
 
 // ──────────────────────── dom helpers ────────────────────────
 
@@ -28,6 +32,7 @@ const activeStatus = $('active-status')
 const btnHangup = $<HTMLButtonElement>('btn-hangup')
 const btnMute = $<HTMLButtonElement>('btn-mute')
 const btnHold = $<HTMLButtonElement>('btn-hold')
+const btnRecording = $<HTMLButtonElement>('btn-recording')
 const dtmfInput = $<HTMLInputElement>('dtmf-input')
 const btnDtmf = $<HTMLButtonElement>('btn-dtmf')
 const transferNumberInput = $<HTMLInputElement>('transfer-number')
@@ -58,6 +63,8 @@ let incomingCall: CallInfo | null = null
 let consultCall: CallInfo | null = null
 let muted = false
 let held = false
+// True while a pause or resume waits for the phone system's confirmation.
+let recordingBusy = false
 
 function render() {
 	const ready = !!sdk && !sdk.isDestroyed
@@ -77,6 +84,13 @@ function render() {
 		activeStatus.textContent = `${activeCall.communicationType} · ${activeCall.callStatus}`
 		btnMute.textContent = muted ? 'Unmute' : 'Mute'
 		btnHold.textContent = held ? 'Unhold' : 'Hold'
+		// Nothing to pause on a call that is not being recorded.
+		btnRecording.textContent =
+			activeCall.recordStatus === 'paused' ? 'Resume recording'
+			: activeCall.recordStatus === 'recording' ? 'Pause recording'
+			: 'Not recording'
+		btnRecording.disabled =
+			recordingBusy || activeCall.recordStatus === 'stopped'
 		// One consult call at a time, and no transfer while one is up.
 		btnBlindTransfer.disabled = !!consultCall
 		btnConsult.disabled = !!consultCall
@@ -163,6 +177,15 @@ btnConnect.addEventListener('click', async () => {
 		log('sessionEnded', { callId, cause })
 		render()
 	})
+	sdk.on('recordingChanged', ({ call }) => {
+		// Fires once the phone system has confirmed, whoever asked for it.
+		if (call.callId === activeCall?.callId) activeCall = call
+		log('recordingChanged', {
+			callId: call.callId,
+			recordStatus: call.recordStatus,
+		})
+		render()
+	})
 	sdk.on('remoteStream', ({ callId }) => log('remoteStream', { callId }))
 
 	// One call: the SDK pipes call audio into the element and releases
@@ -231,6 +254,30 @@ btnHold.addEventListener('click', () => {
 	held ? sdk.unhold(activeCall.callId) : sdk.hold(activeCall.callId)
 	held = !held
 	render()
+})
+
+btnRecording.addEventListener('click', async () => {
+	if (!activeCall || !sdk) return
+	const { callId, recordStatus } = activeCall
+	recordingBusy = true
+	render()
+	try {
+		// Resolves only once the phone system has confirmed the change.
+		const call =
+			recordStatus === 'paused' ?
+				await sdk.resumeRecording(callId)
+			:	await sdk.pauseRecording(callId)
+		if (activeCall?.callId === call.callId) activeCall = call
+	} catch (err) {
+		// The recording was not changed.
+		log('recording not changed', {
+			code: err instanceof KlinkCallSdkError ? err.code : undefined,
+			message: err instanceof Error ? err.message : String(err),
+		})
+	} finally {
+		recordingBusy = false
+		render()
+	}
 })
 
 btnDtmf.addEventListener('click', () => {

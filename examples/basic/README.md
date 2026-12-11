@@ -1,9 +1,9 @@
 # Basic example — K-Link Call SDK
 
 A single-page, framework-free test harness for `@klink.cloud/call-sdk`: connect with
-an API token, dial out, answer/reject incoming calls, mute/hold/DTMF, transfer
-a call (blind, or attended with a consult call), and watch every SDK event in a
-live log.
+an API token, dial out, answer/reject incoming calls, mute/hold/DTMF, pause and
+resume the recording, transfer a call (blind, or attended with a consult call),
+and watch every SDK event in a live log.
 
 ## Run
 
