@@ -30,6 +30,14 @@ const btnMute = $<HTMLButtonElement>('btn-mute')
 const btnHold = $<HTMLButtonElement>('btn-hold')
 const dtmfInput = $<HTMLInputElement>('dtmf-input')
 const btnDtmf = $<HTMLButtonElement>('btn-dtmf')
+const transferNumberInput = $<HTMLInputElement>('transfer-number')
+const btnBlindTransfer = $<HTMLButtonElement>('btn-blind-transfer')
+const btnConsult = $<HTMLButtonElement>('btn-consult')
+
+const consultPanel = $('consult-panel')
+const consultNumber = $('consult-number')
+const btnCompleteTransfer = $<HTMLButtonElement>('btn-complete-transfer')
+const btnCancelTransfer = $<HTMLButtonElement>('btn-cancel-transfer')
 
 const logEl = $('log')
 const remoteAudio = $<HTMLAudioElement>('remote-audio')
@@ -46,6 +54,8 @@ function log(message: string, payload?: unknown) {
 let sdk: KlinkCallSdk | null = null
 let activeCall: CallInfo | null = null
 let incomingCall: CallInfo | null = null
+// The consult call of an attended transfer, while there is one.
+let consultCall: CallInfo | null = null
 let muted = false
 let held = false
 
@@ -67,7 +77,13 @@ function render() {
 		activeStatus.textContent = `${activeCall.communicationType} · ${activeCall.callStatus}`
 		btnMute.textContent = muted ? 'Unmute' : 'Mute'
 		btnHold.textContent = held ? 'Unhold' : 'Hold'
+		// One consult call at a time, and no transfer while one is up.
+		btnBlindTransfer.disabled = !!consultCall
+		btnConsult.disabled = !!consultCall
 	}
+
+	consultPanel.style.display = consultCall ? 'block' : 'none'
+	if (consultCall) consultNumber.textContent = consultCall.number
 }
 
 // ──────────────────────── connect / disconnect ────────────────────────
@@ -112,6 +128,19 @@ btnConnect.addEventListener('click', async () => {
 		render()
 	})
 	sdk.on('sessionStarted', ({ call }) => {
+		if (call.isTransfer) {
+			// The consult call of an attended transfer: the original call stays
+			// the active one, on hold.
+			consultCall = call
+			held = true
+			log('sessionStarted (consult call)', {
+				number: call.number,
+				callId: call.callId,
+				for: call.transferParentCallId,
+			})
+			render()
+			return
+		}
 		activeCall = call
 		incomingCall = null
 		muted = false
@@ -120,8 +149,17 @@ btnConnect.addEventListener('click', async () => {
 		render()
 	})
 	sdk.on('sessionEnded', ({ callId, cause }) => {
-		activeCall = null
-		incomingCall = null
+		if (callId === consultCall?.callId) {
+			// Cancelled, declined or not answered: the original call is still
+			// up. It is off hold after a cancel and on hold otherwise.
+			consultCall = null
+			held =
+				sdk?.getCalls().find((call) => call.callId === activeCall?.callId)
+					?.isHold ?? false
+		} else {
+			if (callId === activeCall?.callId) activeCall = null
+			incomingCall = null
+		}
 		log('sessionEnded', { callId, cause })
 		render()
 	})
@@ -143,6 +181,7 @@ btnDisconnect.addEventListener('click', async () => {
 	sdk = null
 	activeCall = null
 	incomingCall = null
+	consultCall = null
 	badgeSocket.textContent = 'socket: down'
 	badgeSocket.classList.remove('on')
 	badgeReg.textContent = 'extension: unregistered'
@@ -201,6 +240,48 @@ btnDtmf.addEventListener('click', () => {
 	sdk.dtmf(activeCall.callId, tones)
 	log(`dtmf sent: ${tones}`)
 	dtmfInput.value = ''
+})
+
+// ──────────────────────── transfers ────────────────────────
+
+// Blind: the caller goes straight to the number and this call ends.
+btnBlindTransfer.addEventListener('click', () => {
+	if (!activeCall || !sdk) return
+	const number = transferNumberInput.value.trim()
+	if (!number) return
+	try {
+		const sent = sdk.blindTransfer(activeCall.callId, number)
+		log(sent ? `blind transfer to ${number} sent` : 'blind transfer refused')
+	} catch (err) {
+		log(`blind transfer failed: ${err instanceof Error ? err.message : String(err)}`)
+	}
+})
+
+// Attended, step 1: hold the caller and call the number to talk first.
+btnConsult.addEventListener('click', async () => {
+	if (!activeCall || !sdk) return
+	const number = transferNumberInput.value.trim()
+	if (!number) return
+	try {
+		const consult = await sdk.startAttendedTransfer(activeCall.callId, number)
+		log(`consult call to ${consult.number} started`)
+	} catch (err) {
+		log(`attended transfer failed: ${err instanceof Error ? err.message : String(err)}`)
+	}
+})
+
+// Attended, step 2: hand the caller to the person on the consult call.
+btnCompleteTransfer.addEventListener('click', () => {
+	if (!consultCall || !sdk) return
+	const sent = sdk.completeAttendedTransfer(consultCall.callId)
+	log(sent ? 'transfer completed' : 'transfer could not be completed')
+})
+
+// Or give up: hang up the consult call and go back to the caller.
+btnCancelTransfer.addEventListener('click', () => {
+	if (!consultCall || !sdk) return
+	const cancelled = sdk.cancelAttendedTransfer(consultCall.callId)
+	log(cancelled ? 'transfer cancelled' : 'transfer could not be cancelled')
 })
 
 // Clean up the PBX session if the tab closes mid-call.

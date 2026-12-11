@@ -115,6 +115,40 @@ available.
 `hold/unhold(callId)` · `mute/unmute(callId)` · `dtmf(callId, tones)` ·
 `attachAudio(element)` · `getCalls()` · `isRegistered` · `destroy()`
 
+### Call transfer (since 0.3.0)
+
+| Method | What it does |
+|---|---|
+| `blindTransfer(callId, number)` | Hands the other party to `number` without speaking to that person first. The call ends for this phone. |
+| `startAttendedTransfer(callId, number)` | Puts the call on hold and dials `number` as a consult call. Resolves with the consult call. |
+| `completeAttendedTransfer(consultCallId)` | Joins the caller on hold to the person on the consult call. Both calls end for this phone. |
+| `cancelAttendedTransfer(consultCallId)` | Hangs up the consult call and takes the original call off hold. |
+
+```ts
+// Blind: the caller goes straight to 1002.
+sdk.blindTransfer(active.callId, '1002')
+
+// Attended: speak to 1002 first, then hand the caller over, or go back.
+const consult = await sdk.startAttendedTransfer(active.callId, '1002')
+sdk.completeAttendedTransfer(consult.callId)
+// or: sdk.cancelAttendedTransfer(consult.callId)
+```
+
+- The consult call is an ordinary call in `getCalls()` and in the events
+  (`sessionStarted`, `remoteStream`, `sessionEnded`). Its `CallInfo` has
+  `isTransfer: true` and `transferParentCallId`, the `callId` of the call
+  being transferred, so your interface can show it as a consult call.
+- Complete the transfer once the person on the consult call has answered.
+- If the consult call ends by itself (declined, no answer), the original
+  call stays on hold. Take it back with `unhold(callId)`.
+- `startAttendedTransfer` throws `KlinkCallSdkError` with code
+  `transfer_failed` when the call cannot be transferred or the consult call
+  cannot be started; the original call is then taken off hold again. The
+  other three methods return `false` when the call they name does not exist
+  or is not a consult call.
+- With `attachAudio()`, audio follows the call you are speaking on: the
+  consult call while it is up, the original call again after a cancel.
+
 ## Audio (required)
 
 The SDK renders no UI, but it can manage call audio for you — pass it an

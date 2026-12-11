@@ -97,7 +97,8 @@
 				color: #15803d;
 			}
 			#incoming-panel,
-			#active-panel {
+			#active-panel,
+			#consult-panel {
 				display: none;
 			}
 			.call-number {
@@ -185,6 +186,31 @@
 						style="max-width: 120px"
 					/>
 					<button id="btn-dtmf" class="secondary">Send</button>
+				</div>
+				<label for="transfer-number">Transfer to</label>
+				<div class="row" style="margin-top: 4px">
+					<input
+						id="transfer-number"
+						placeholder="e.g. 1002"
+						style="max-width: 160px"
+					/>
+					<button id="btn-blind-transfer" class="secondary">Blind</button>
+					<button id="btn-consult" class="secondary">Consult first</button>
+				</div>
+			</section>
+
+			<!-- Consult call of an attended transfer -->
+			<section class="card" id="consult-panel">
+				<h2>Consult call</h2>
+				<div class="call-number" id="consult-number">—</div>
+				<div class="call-meta">
+					The caller is on hold. Hand the caller over, or go back.
+				</div>
+				<div class="row">
+					<button id="btn-complete-transfer" class="success">
+						Complete transfer
+					</button>
+					<button id="btn-cancel-transfer" class="secondary">Cancel</button>
 				</div>
 			</section>
 
